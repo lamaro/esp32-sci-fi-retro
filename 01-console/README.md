@@ -106,7 +106,7 @@ mpremote connect "$PORT" fs cp main.py :main.py &&
 mpremote connect "$PORT" reset
 ```
 
-The screen shows the board's IP when it boots.
+The screen shows the board's IP when it boots, then switches to the weather after 10 seconds. Change `BOOT_MS` and `BOOT_NEXT` in `display_ui.py` to adjust the delay or the scene.
 
 ### 2. Run the panel
 

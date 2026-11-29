@@ -28,6 +28,8 @@ X_OFF = 2
 Y_OFF = 1
 SPI_BAUD = 20000000
 
+BOOT_MS = 10000            # cuánto se ve la IP al arrancar
+BOOT_NEXT = "weather"      # la escena que sigue
 MODES = ("status", "sunset", "colors", "animation", "text", "console", "hacker", "fatal", "weather", "forecast", "random")
 RANDOM_POOL = ("status", "sunset", "colors", "animation", "console", "hacker", "fatal", "weather", "forecast")
 WEATHER_VIEWS = ("weather", "forecast")     # escenas que usan la consulta de clima
@@ -83,6 +85,8 @@ class Display:
         self.mode = "status"
         self.view = None
         self.view_since = time.ticks_ms()
+        # Arranca mostrando la IP y a los BOOT_MS pasa al clima, salvo que antes llegue otra escena.
+        self.boot_until = time.ticks_add(self.view_since, BOOT_MS)
         self.message = ""
         self.dirty = True
         self.last_frame = time.ticks_ms()
@@ -224,6 +228,7 @@ class Display:
     def set_mode(self, mode, message=""):
         if mode not in MODES:
             return False
+        self.boot_until = None
         self.mode = mode
         self.message = message if mode == "text" else ""
         self.dirty = True
@@ -598,6 +603,8 @@ class Display:
 
     def update(self):
         now = time.ticks_ms()
+        if self.boot_until is not None and time.ticks_diff(now, self.boot_until) >= 0:
+            self.set_mode(BOOT_NEXT)
         if self.mode == "random" and (self.view is None or time.ticks_diff(now, self.view_since) >= RANDOM_MS):
             self.pick_random(now)
         view = self.current()
