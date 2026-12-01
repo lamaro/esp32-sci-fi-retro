@@ -27,6 +27,12 @@ def connect_wifi():
 
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
+    # Sin ahorro de energía: con él la radio duerme entre paquetes, el ping sube a
+    # cientos de ms y las peticiones al panel se cortan con ETIMEDOUT.
+    try:
+        wlan.config(pm=wlan.PM_NONE)
+    except (AttributeError, ValueError):
+        pass
     if not wlan.isconnected():
         print("Conectando al Wi-Fi de 2,4 GHz...")
         wlan.connect(WIFI_SSID, WIFI_PASSWORD)
