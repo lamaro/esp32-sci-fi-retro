@@ -76,7 +76,7 @@ Requires Python 3. From the repository root:
 python3 -m venv .venv
 source .venv/bin/activate
 cd 01-console/firmware
-python -m pip install esptool mpremote
+python -m pip install esptool mpremote mpy-cross==1.29.0.post2
 mpremote connect list
 PORT=/dev/cu.usbserial-0001   # your board's serial port
 ```
@@ -95,16 +95,28 @@ cp wifi_secrets.py.example wifi_secrets.py
 python -c 'import secrets; print(secrets.token_hex(32))'
 ```
 
-Fill in `WIFI_SSID`, `WIFI_PASSWORD` and `API_TOKEN` in `wifi_secrets.py`, then copy the files and reset:
+Fill in `WIFI_SSID`, `WIFI_PASSWORD` and `API_TOKEN` in `wifi_secrets.py`.
+
+`display_ui.py` and `pet_ui.py` are too big for the board to compile on its own: doing it leaves the Wi-Fi without memory. Compile them on your computer first. The `mpy-cross` version must match the MicroPython on the board (1.29 here).
+
+```sh
+mpy-cross -march=xtensawin display_ui.py
+mpy-cross -march=xtensawin pet_ui.py
+```
+
+Then copy the files and reset:
 
 ```sh
 mpremote connect "$PORT" fs cp wifi_secrets.py :wifi_secrets.py &&
 mpremote connect "$PORT" fs cp font5x7.py :font5x7.py &&
-mpremote connect "$PORT" fs cp display_ui.py :display_ui.py &&
+mpremote connect "$PORT" fs cp display_ui.mpy :display_ui.mpy &&
+mpremote connect "$PORT" fs cp pet_ui.mpy :pet_ui.mpy &&
 mpremote connect "$PORT" fs cp weather.py :weather.py &&
 mpremote connect "$PORT" fs cp main.py :main.py &&
 mpremote connect "$PORT" reset
 ```
+
+If the board still has a `display_ui.py` from an older version, remove it (`mpremote connect "$PORT" fs rm :display_ui.py`): MicroPython loads the `.py` before the `.mpy`.
 
 The screen shows the board's IP when it boots, then switches to the weather after 10 seconds. Change `BOOT_MS` and `BOOT_NEXT` in `display_ui.py` to adjust the delay or the scene.
 

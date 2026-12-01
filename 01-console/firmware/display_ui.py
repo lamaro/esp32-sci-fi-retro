@@ -5,6 +5,24 @@ import math
 import random
 from font5x7 import FONT57
 from weather import Weather, describe
+_pet = None
+
+
+def pet():
+    """pet_ui se carga recién al usar la mascota, para no ocupar memoria al arrancar."""
+    global _pet
+    if _pet is None:
+        import pet_ui
+        _pet = pet_ui
+    return _pet
+
+
+# Mascota: lo mínimo que hace falta antes de cargar pet_ui.
+PET_FACES = ("neutral", "happy", "sad", "sleepy", "surprised", "angry", "love", "thinking")
+PET_SKINS = ("alien", "human", "face")
+PET_SKIN = "alien"
+BUBBLE = 0xEF7D
+PET_CHUNK = 4               # franjas de 8 filas por vuelta del bucle al animar
 try:
     from micropython import native     # compila a código nativo las funciones más usadas
 except ImportError:                     # simulador en la computadora
@@ -30,7 +48,7 @@ SPI_BAUD = 20000000
 
 BOOT_MS = 10000            # cuánto se ve la IP al arrancar
 BOOT_NEXT = "weather"      # la escena que sigue
-MODES = ("status", "sunset", "colors", "animation", "text", "console", "hacker", "fatal", "weather", "forecast", "random")
+MODES = ("status", "sunset", "colors", "animation", "text", "console", "hacker", "fatal", "weather", "forecast", "pet", "random")
 RANDOM_POOL = ("status", "sunset", "colors", "animation", "console", "hacker", "fatal", "weather", "forecast")
 WEATHER_VIEWS = ("weather", "forecast")     # escenas que usan la consulta de clima
 RANDOM_MS = 20000
@@ -109,6 +127,13 @@ class Display:
         self.t_wx_head = glyph_table(NAVY, TEAL)
         self.t_wx_warn = glyph_table(ORANGE, NAVY)
         self.t_wx_rain = glyph_table(SKY, NAVY)
+        self.t_bubble = glyph_table(DARK, BUBBLE)
+        self.pet_face = "neutral"
+        self.pet_skin = PET_SKIN
+        self.pet_say = []
+        self.pet_pose = (False, 0, 0, 46, 0)
+        self.pet_pending = []   # franjas del cuadro actual que faltan dibujar
+        self.pet_check = 0      # última vez que se miró si cambió la pose
         self.weather = Weather()
         self.spi = machine.SPI(1, baudrate=SPI_BAUD, polarity=0, phase=0,
                                sck=machine.Pin(14), mosi=machine.Pin(13), miso=machine.Pin(12))
@@ -231,12 +256,24 @@ class Display:
         self.boot_until = None
         self.mode = mode
         self.message = message if mode == "text" else ""
+        if mode == "pet":
+            self.set_pet(None, message)
         self.dirty = True
         if mode == "random":
             self.view = None
         else:
             self.enter(mode)
         return True
+
+    def set_pet(self, face=None, say=None, skin=None):
+        """Cambia la cara (si es una de PET_FACES), la frase y el personaje."""
+        if face in PET_FACES:
+            self.pet_face = face
+        if skin in PET_SKINS:
+            self.pet_skin = skin
+        if say is not None:
+            self.pet_say = pet().wrap_say(say)
+        self.dirty = True
 
     def current(self):
         return self.view if self.mode == "random" else self.mode
@@ -581,6 +618,7 @@ class Display:
         self.text57(4, 114, "PRONOSTICO", self.t_wx_dim)
         self.text57(WIDTH - 4 - 5 * 6 + 1, 114, d["time"], self.t_wx_warn if w.error else self.t_wx_dim)
 
+
     def draw(self, view):
         if view == "status":
             self.draw_status()
@@ -598,6 +636,8 @@ class Display:
             self.draw_weather()
         elif view == "forecast":
             self.draw_forecast()
+        elif view == "pet":
+            pet().draw_pet(self)
         else:
             self.draw_animation()
 
@@ -609,6 +649,27 @@ class Display:
             self.pick_random(now)
         view = self.current()
         spans = ((0, HEIGHT),)
+        if view == "pet":
+            if self.dirty:
+                self.pet_pending = []
+            elif self.pet_pending:
+                # Un cuadro de la mascota tarda ~200 ms: se dibuja de a PET_CHUNK
+                # franjas por vuelta para que entre tanda y tanda se atienda la red.
+                self.draw_strips(view, self.pet_pending[:PET_CHUNK])
+                self.pet_pending = self.pet_pending[PET_CHUNK:]
+                return
+            # La pose cambia cada 400 ms o más: mirarla en cada vuelta (cada 2 ms)
+            # tenía a la placa ocupada la mitad del tiempo.
+            if not self.dirty and time.ticks_diff(now, self.pet_check) < 50:
+                return
+            self.pet_check = now
+            pose = pet().pet_pose_at(self, now)
+            if not self.dirty and pose == self.pet_pose:
+                return
+            # Al animar se redibuja la zona del personaje: ni el globo ni el suelo.
+            if not self.dirty:
+                spans = (pet().anim_rows(self),)
+            self.pet_pose = pose
         if not self.dirty:
             dt = time.ticks_diff(now, self.last_frame)
             if view == "animation":
@@ -623,6 +684,8 @@ class Display:
                 if dt < 450:
                     return
                 self.blink = not self.blink
+            elif view == "pet":
+                pass
             elif view in WEATHER_VIEWS:
                 # Se consulta la API solo con esta escena en pantalla, y después
                 # de dibujar "CARGANDO" para no demorar la respuesta al panel.
@@ -636,13 +699,20 @@ class Display:
         for a, b in spans:
             for s in range(max(0, a) // STRIP_ROWS, (min(HEIGHT, b) + STRIP_ROWS - 1) // STRIP_ROWS):
                 strips.add(s)
-        for strip in sorted(strips):
+        strips = sorted(strips)
+        if view == "pet" and not self.dirty:
+            self.pet_pending = strips[PET_CHUNK:]
+            strips = strips[:PET_CHUNK]
+        self.draw_strips(view, strips)
+        self.dirty = False
+        self.last_frame = now
+
+    def draw_strips(self, view, strips):
+        for strip in strips:
             self.y0 = strip * STRIP_ROWS
             self.buf[:] = self.zero
             self.draw(view)
             self.flush()
-        self.dirty = False
-        self.last_frame = now
 
 
 FONT = {

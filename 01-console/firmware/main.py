@@ -8,7 +8,9 @@ import socket
 import time
 from machine import Pin
 from wifi_secrets import API_TOKEN, WIFI_PASSWORD, WIFI_SSID
-from display_ui import Display, MODES
+# display_ui se importa después de conectar el Wi-Fi: compilarlo ocupa mucha
+# memoria y, si va primero, el Wi-Fi no tiene dónde arrancar ("WiFi Out of Memory").
+MODES = ()
 from weather import valid_city
 
 LED_PIN = 23
@@ -109,7 +111,7 @@ def serve_client(client):
 
     if method == "GET" and path == "/api/status":
         uptime = time.ticks_diff(time.ticks_ms(), started_at) // 1000
-        send_json(client, 200, {"online": True, "led": bool(led.value()), "uptime": uptime, "ip": ip_address, "display": display.mode, "scene": display.current(), "textSupported": True, "weatherCity": display.weather.city["name"], "weather": display.weather.data})
+        send_json(client, 200, {"online": True, "led": bool(led.value()), "uptime": uptime, "ip": ip_address, "display": display.mode, "scene": display.current(), "textSupported": True, "weatherCity": display.weather.city["name"], "weather": display.weather.data, "pet": {"face": display.pet_face, "skin": display.pet_skin, "say": " ".join(display.pet_say)}})
         return False
 
     if method == "POST" and path == "/api/display":
@@ -137,7 +139,11 @@ def serve_client(client):
                 send_json(client, 400, {"error": "invalid_city"})
                 return False
             display.weather.set_city(city)
+        if mode == "pet" and not isinstance(message, str):
+            message = ""
         display.set_mode(mode, message)
+        if mode == "pet":
+            display.set_pet(command.get("face"), None, command.get("skin"))
         # Dibujar la nueva escena antes de confirmar el comando al panel.
         display.update()
         send_json(client, 200, {"online": True, "display": mode})
@@ -166,8 +172,11 @@ def serve_client(client):
 def main():
     connect_wifi()
     gc.collect()
-    global display
-    display = Display(ip_address)
+    global display, MODES
+    import display_ui
+    MODES = display_ui.MODES
+    gc.collect()
+    display = display_ui.Display(ip_address)
     display.update()
     led.value(0)
     server = socket.socket()
@@ -177,7 +186,13 @@ def main():
     server.settimeout(0)     # sin espera: la pantalla se redibuja en cada vuelta
     print("API local lista en el puerto 80. Token requerido para cada orden.")
 
+    beat = time.ticks_ms()
     while True:
+        if time.ticks_diff(time.ticks_ms(), beat) >= 30000:
+            # Latido por USB: memoria libre y Wi-Fi, para diagnosticar cuelgues.
+            beat = time.ticks_ms()
+            print("latido", time.ticks_diff(beat, started_at) // 1000, "s libre", gc.mem_free(),
+                  "wifi", network.WLAN(network.STA_IF).isconnected(), "escena", display.current())
         try:
             client, _address = server.accept()
             client.setblocking(True)

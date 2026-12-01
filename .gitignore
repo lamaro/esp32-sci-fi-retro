@@ -7,6 +7,8 @@ wifi_secrets.py
 .venv/
 __pycache__/
 *.pyc
+# MicroPython precompilado con mpy-cross (se genera, ver 01-console/README.md)
+*.mpy
 
 # Firmware de MicroPython descargado (se baja de micropython.org)
 *.bin
