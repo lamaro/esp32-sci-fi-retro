@@ -17,6 +17,38 @@ def pet():
     return _pet
 
 
+_life = None
+
+
+def life():
+    """life (modo nativo) se carga recién al entrar a ese modo."""
+    global _life
+    if _life is None:
+        import life as module
+        _life = module
+    return _life
+
+
+PET_FILE = "pet.json"       # la mascota que vive en esta placa: quién es y qué recuerda
+
+
+def load_home():
+    """(personaje, (amigo, afinidad) o None) desde pet.json; lo escribe el Núcleo."""
+    try:
+        import json
+        with open(PET_FILE) as f:
+            memory = json.load(f)
+        skin = memory.get("skin")
+        best = None
+        for friend in (memory.get("friends") or {}).values():
+            if best is None or friend.get("talks", 0) > best.get("talks", 0):
+                best = friend
+        friend = (str(best.get("name", ""))[:12], int(best.get("affinity", 0))) if best else None
+        return (skin if skin in PET_SKINS else PET_SKIN), friend
+    except Exception:
+        return PET_SKIN, None
+
+
 # Mascota: lo mínimo que hace falta antes de cargar pet_ui.
 PET_FACES = ("neutral", "happy", "sad", "sleepy", "surprised", "angry", "love", "thinking")
 PET_SKINS = ("alien", "human", "face")
@@ -48,7 +80,7 @@ SPI_BAUD = 20000000
 
 BOOT_MS = 10000            # cuánto se ve la IP al arrancar
 BOOT_NEXT = "weather"      # la escena que sigue
-MODES = ("status", "sunset", "colors", "animation", "text", "console", "hacker", "fatal", "weather", "forecast", "pet", "random")
+MODES = ("status", "sunset", "colors", "animation", "text", "console", "hacker", "fatal", "weather", "forecast", "pet", "life", "random")
 RANDOM_POOL = ("status", "sunset", "colors", "animation", "console", "hacker", "fatal", "weather", "forecast")
 WEATHER_VIEWS = ("weather", "forecast")     # escenas que usan la consulta de clima
 RANDOM_MS = 20000
@@ -97,8 +129,15 @@ def glyph_table(fg, bg):
     return [b"".join([f if m & (16 >> c) else b for c in range(5)]) + b for m in range(32)]
 
 
+def open_spi():
+    """El bus de la pantalla. main lo abre antes de cargar este módulo: el SPI necesita
+    memoria del sistema que después ocupa Python."""
+    return machine.SPI(1, baudrate=SPI_BAUD, polarity=0, phase=0,
+                       sck=machine.Pin(14), mosi=machine.Pin(13), miso=machine.Pin(12))
+
+
 class Display:
-    def __init__(self, ip):
+    def __init__(self, ip, spi=None):
         self.ip = ip
         self.mode = "status"
         self.view = None
@@ -129,15 +168,15 @@ class Display:
         self.t_wx_rain = glyph_table(SKY, NAVY)
         self.t_bubble = glyph_table(DARK, BUBBLE)
         self.pet_face = "neutral"
-        self.pet_skin = PET_SKIN
+        self.home_skin, self.home_friend = load_home()
+        self.pet_skin = self.home_skin
         self.pet_say = []
         self.pet_pose = (False, 0, 0, 46, 0)
         self.pet_pending = []   # franjas del cuadro actual que faltan dibujar
         self.pet_check = 0      # última vez que se miró si cambió la pose
         self.rssi = None        # señal Wi-Fi en dBm, para la escena de estado
         self.weather = Weather()
-        self.spi = machine.SPI(1, baudrate=SPI_BAUD, polarity=0, phase=0,
-                               sck=machine.Pin(14), mosi=machine.Pin(13), miso=machine.Pin(12))
+        self.spi = spi or open_spi()
         self.cs = machine.Pin(21, machine.Pin.OUT, value=1)
         self.dc = machine.Pin(22, machine.Pin.OUT, value=1)
         self.rst = machine.Pin(4, machine.Pin.OUT, value=1)
@@ -262,9 +301,17 @@ class Display:
         self.dirty = True
         if mode == "random":
             self.view = None
+        elif mode == "life":
+            life().start(self)
+            self.enter("pet")
         else:
             self.enter(mode)
         return True
+
+    def reload_home(self):
+        self.home_skin, self.home_friend = load_home()
+        if self.mode == "life":
+            self.set_pet(None, None, self.home_skin)
 
     def set_pet(self, face=None, say=None, skin=None):
         """Cambia la cara (si es una de PET_FACES), la frase y el personaje."""
@@ -277,6 +324,8 @@ class Display:
         self.dirty = True
 
     def current(self):
+        if self.mode == "life":
+            return "pet"
         return self.view if self.mode == "random" else self.mode
 
     def enter(self, view):
@@ -674,6 +723,8 @@ class Display:
             self.set_mode(BOOT_NEXT)
         if self.mode == "random" and (self.view is None or time.ticks_diff(now, self.view_since) >= RANDOM_MS):
             self.pick_random(now)
+        if self.mode == "life":
+            life().tick(self, now)
         view = self.current()
         spans = ((0, HEIGHT),)
         if view == "status" and self.dirty:

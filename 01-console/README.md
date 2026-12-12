@@ -39,7 +39,13 @@ A small desk console built from an ESP32 DevKit and a 1.44" ST7735S screen. It h
 | `colors` | RGB565 color grid to check colors and edges |
 | `animation` | Bouncing orb with trail and shadow |
 | `text` | Your own message, up to two lines of 15 characters |
+| `pet` | A pet (alien, human or face) with a face and a speech bubble. The panel makes it talk with AI |
+| `life` | The board's own pet lives on its own, without AI or the panel: it sleeps at night (23–8 h, clock from NTP), gets hungry at meal times, complains about rain, heat or cold, walks around and mentions its friend from the other board according to how they get along. Lines that arrive from the panel are shown for 30 seconds without leaving the mode |
 | `random` | Switches to a different scene every 20 seconds |
+
+### The pet's memory
+
+Each board keeps its pet in `pet.json`: who it is (`skin`), its mood and what it remembers about the pets on other boards (how well they get along, what it learned about them and their last talk). The Core writes it after every conversation through `POST /api/pet` and keeps a copy; `GET /api/pet` reads it back. If you take the board somewhere else, the pet goes with its memories.
 
 The driver draws in 8-row strips through a 2 KB buffer and only redraws what changed, so the animations run at about 15–23 fps on the ESP32.
 
@@ -97,26 +103,20 @@ python -c 'import secrets; print(secrets.token_hex(32))'
 
 Fill in `WIFI_SSID`, `WIFI_PASSWORD` and `API_TOKEN` in `wifi_secrets.py`.
 
-`display_ui.py` and `pet_ui.py` are too big for the board to compile on its own: doing it leaves the Wi-Fi without memory. Compile them on your computer first. The `mpy-cross` version must match the MicroPython on the board (1.29 here).
+The board can't compile big files on its own: doing it leaves the Wi-Fi without memory. Compile everything except `main.py` and `wifi_secrets.py` on your computer first. The `mpy-cross` version must match the MicroPython on the board (1.29 here).
 
 ```sh
-mpy-cross -march=xtensawin display_ui.py
-mpy-cross -march=xtensawin pet_ui.py
+for f in app display_ui pet_ui life weather font5x7; do mpy-cross -march=xtensawin $f.py; done
 ```
 
 Then copy the files and reset:
 
 ```sh
-mpremote connect "$PORT" fs cp wifi_secrets.py :wifi_secrets.py &&
-mpremote connect "$PORT" fs cp font5x7.py :font5x7.py &&
-mpremote connect "$PORT" fs cp display_ui.mpy :display_ui.mpy &&
-mpremote connect "$PORT" fs cp pet_ui.mpy :pet_ui.mpy &&
-mpremote connect "$PORT" fs cp weather.py :weather.py &&
-mpremote connect "$PORT" fs cp main.py :main.py &&
+mpremote connect "$PORT" fs cp wifi_secrets.py main.py app.mpy display_ui.mpy pet_ui.mpy life.mpy weather.mpy font5x7.mpy : &&
 mpremote connect "$PORT" reset
 ```
 
-If the board still has a `display_ui.py` from an older version, remove it (`mpremote connect "$PORT" fs rm :display_ui.py`): MicroPython loads the `.py` before the `.mpy`.
+`main.py` only loads `app.mpy`, where the program lives. If the board still has a `.py` version of a compiled file from an older setup (`display_ui.py`, `weather.py`, `font5x7.py`), remove it with `mpremote connect "$PORT" fs rm :weather.py`: MicroPython loads the `.py` before the `.mpy`.
 
 The screen shows the board's IP when it boots, then switches to the weather after 10 seconds. Change `BOOT_MS` and `BOOT_NEXT` in `display_ui.py` to adjust the delay or the scene.
 
