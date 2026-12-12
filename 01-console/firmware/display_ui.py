@@ -134,6 +134,7 @@ class Display:
         self.pet_pose = (False, 0, 0, 46, 0)
         self.pet_pending = []   # franjas del cuadro actual que faltan dibujar
         self.pet_check = 0      # última vez que se miró si cambió la pose
+        self.rssi = None        # señal Wi-Fi en dBm, para la escena de estado
         self.weather = Weather()
         self.spi = machine.SPI(1, baudrate=SPI_BAUD, polarity=0, phase=0,
                                sck=machine.Pin(14), mosi=machine.Pin(13), miso=machine.Pin(12))
@@ -435,10 +436,36 @@ class Display:
         self.rect(0, 0, 128, 5, GREEN)
         self.text(10, 15, "ESP32 ONLINE", WHITE, 2)
         self.rect(10, 39, 108, 1, TEAL)
-        self.text(10, 52, "WIFI OK", YELLOW, 2)
+        self.draw_signal()
         self.text(10, 79, "IP LOCAL", WHITE, 1)
         self.text(10, 94, self.ip, TEAL, 1)
         self.text(10, 113, "NEXTJS READY", WHITE, 1)
+
+    def draw_signal(self):
+        # Barras, dBm y una palabra: para probar ubicaciones mirando la pantalla.
+        r = self.rssi
+        if r is None:
+            bars, color, word = 0, GRAY, "MIDIENDO"
+        elif r >= -60:
+            bars, color, word = 4, TERM, "SENAL MUY BUENA"
+        elif r >= -67:
+            bars, color, word = 3, TERM, "SENAL BUENA"
+        elif r >= -75:
+            bars, color, word = 2, YELLOW, "SENAL JUSTA"
+        else:
+            bars, color, word = 1, ORANGE, "SENAL DEBIL"
+        for i in range(4):
+            h = 4 + i * 4
+            self.rect(10 + i * 5, 64 - h, 3, h, color if i < bars else SLATE)
+        self.text(34, 47, ("--" if r is None else str(r)) + " DBM", WHITE, 2)
+        self.text(34, 62, word, color, 1)
+
+    def read_rssi(self):
+        try:
+            import network
+            return network.WLAN(network.STA_IF).status("rssi")
+        except Exception:
+            return None
 
     def draw_sunset(self):
         for y in range(self.y0, self.y0 + STRIP_ROWS):
@@ -649,6 +676,8 @@ class Display:
             self.pick_random(now)
         view = self.current()
         spans = ((0, HEIGHT),)
+        if view == "status" and self.dirty:
+            self.rssi = self.read_rssi()
         if view == "pet":
             if self.dirty:
                 self.pet_pending = []
@@ -686,6 +715,16 @@ class Display:
                 self.blink = not self.blink
             elif view == "pet":
                 pass
+            elif view == "status":
+                # La señal se mide cada 2 s y solo se redibuja su franja si cambió.
+                if dt < 2000:
+                    return
+                self.last_frame = now
+                rssi = self.read_rssi()
+                if rssi == self.rssi:
+                    return
+                self.rssi = rssi
+                spans = ((44, 70),)
             elif view in WEATHER_VIEWS:
                 # Se consulta la API solo con esta escena en pantalla, y después
                 # de dibujar "CARGANDO" para no demorar la respuesta al panel.

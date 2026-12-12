@@ -29,7 +29,7 @@ A small desk console built from an ESP32 DevKit and a 1.44" ST7735S screen. It h
 
 | Mode | Description |
 |---|---|
-| `status` | Online and Wi-Fi state, plus the board's local IP |
+| `status` | Wi-Fi signal (bars, dBm and a word, updated every 2 seconds) and the board's local IP. Handy for finding a good spot for the board |
 | `console` | Green terminal that types and scrolls real fragments of the firmware's own Python code |
 | `hacker` | Hacker-movie terminal: commands, progress bars, hex dumps and alerts |
 | `fatal` | Blinking red "FATAL ERROR" alarm with hazard stripes |
