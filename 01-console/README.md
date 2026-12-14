@@ -118,7 +118,7 @@ mpremote connect "$PORT" reset
 
 `main.py` only loads `app.mpy`, where the program lives. If the board still has a `.py` version of a compiled file from an older setup (`display_ui.py`, `weather.py`, `font5x7.py`), remove it with `mpremote connect "$PORT" fs rm :weather.py`: MicroPython loads the `.py` before the `.mpy`.
 
-The screen shows the board's IP when it boots, then switches to the weather after 10 seconds. Change `BOOT_MS` and `BOOT_NEXT` in `display_ui.py` to adjust the delay or the scene.
+The screen shows the board's IP when it boots, then switches after 10 seconds to the last scene you picked (saved in `scene.txt` on the board), so a pet living on its own keeps living after a power cut. The first time, or after a *text* scene, it goes to the weather. Change `BOOT_MS` and `BOOT_NEXT` in `display_ui.py` to adjust the delay or that first scene.
 
 ### 2. Run the panel
 

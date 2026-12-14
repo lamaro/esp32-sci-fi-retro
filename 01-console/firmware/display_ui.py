@@ -79,7 +79,8 @@ Y_OFF = 1
 SPI_BAUD = 20000000
 
 BOOT_MS = 10000            # cuánto se ve la IP al arrancar
-BOOT_NEXT = "weather"      # la escena que sigue
+BOOT_NEXT = "weather"      # la escena que sigue, si nunca se eligió otra
+SCENE_FILE = "scene.txt"   # la última escena elegida: después de un corte, arranca ahí
 MODES = ("status", "sunset", "colors", "animation", "text", "console", "hacker", "fatal", "weather", "forecast", "pet", "life", "random")
 RANDOM_POOL = ("status", "sunset", "colors", "animation", "console", "hacker", "fatal", "weather", "forecast")
 WEATHER_VIEWS = ("weather", "forecast")     # escenas que usan la consulta de clima
@@ -136,14 +137,25 @@ def open_spi():
                        sck=machine.Pin(14), mosi=machine.Pin(13), miso=machine.Pin(12))
 
 
+def load_scene():
+    try:
+        with open(SCENE_FILE) as f:
+            mode = f.read().strip()
+    except OSError:
+        return BOOT_NEXT
+    # "text" necesita su mensaje, que no se guarda: en ese caso vuelve al clima.
+    return mode if mode in MODES and mode != "text" else BOOT_NEXT
+
 class Display:
     def __init__(self, ip, spi=None):
         self.ip = ip
         self.mode = "status"
         self.view = None
         self.view_since = time.ticks_ms()
-        # Arranca mostrando la IP y a los BOOT_MS pasa al clima, salvo que antes llegue otra escena.
+        # Arranca mostrando la IP y a los BOOT_MS pasa a la última escena elegida
+        # (el clima la primera vez), salvo que antes llegue otra escena.
         self.boot_until = time.ticks_add(self.view_since, BOOT_MS)
+        self.saved_scene = load_scene()
         self.message = ""
         self.dirty = True
         self.last_frame = time.ticks_ms()
@@ -295,6 +307,7 @@ class Display:
             return False
         self.boot_until = None
         self.mode = mode
+        self.save_scene(mode)
         self.message = message if mode == "text" else ""
         if mode == "pet":
             self.set_pet(None, message)
@@ -307,6 +320,17 @@ class Display:
         else:
             self.enter(mode)
         return True
+
+    def save_scene(self, mode):
+        # Solo escribe si cambió, para no gastar la memoria flash.
+        if mode == "text" or mode == self.saved_scene:
+            return
+        try:
+            with open(SCENE_FILE, "w") as f:
+                f.write(mode)
+            self.saved_scene = mode
+        except OSError as error:
+            print("no se pudo guardar la escena:", error)
 
     def reload_home(self):
         self.home_skin, self.home_friend = load_home()
@@ -720,7 +744,7 @@ class Display:
     def update(self):
         now = time.ticks_ms()
         if self.boot_until is not None and time.ticks_diff(now, self.boot_until) >= 0:
-            self.set_mode(BOOT_NEXT)
+            self.set_mode(self.saved_scene)
         if self.mode == "random" and (self.view is None or time.ticks_diff(now, self.view_since) >= RANDOM_MS):
             self.pick_random(now)
         if self.mode == "life":
